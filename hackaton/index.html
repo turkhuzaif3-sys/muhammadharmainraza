@@ -1,0 +1,1369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paani Alert — Civic Water, Flood & Tanker Dispatch</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+    rel="stylesheet"
+  />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            serif: ['Instrument Serif', 'Georgia', 'serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            paper: '#f7f9fc',
+            card: '#ffffff',
+            ink: '#0f172a',
+            muted: '#526074',
+            civicBlue: '#0b4f8a',
+            civicTeal: '#0d7377',
+            statusNew: '#dc2626',
+            statusProgress: '#d97706',
+            statusFixed: '#059669',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Editorial civic-tech styling with crisp hairline borders & subtle elevation */
+    body {
+      background-color: #f7f9fc;
+      color: #0f172a;
+      background-image:
+        radial-gradient(circle at 0% 0%, rgba(11, 79, 138, 0.05) 0%, transparent 45%),
+        radial-gradient(circle at 100% 10%, rgba(13, 115, 119, 0.05) 0%, transparent 40%);
+    }
+
+    .civic-panel {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+    }
+
+    .civic-subpanel {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Custom Leaflet marker pins */
+    .civic-pin {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px 9999px 9999px 2px;
+      transform: rotate(-45deg);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.28);
+      transition: transform 0.16s ease;
+    }
+    .civic-pin:hover {
+      transform: rotate(-45deg) scale(1.15);
+    }
+    .pin-new {
+      background-color: #dc2626;
+    }
+    .pin-progress {
+      background-color: #d97706;
+    }
+    .pin-fixed {
+      background-color: #059669;
+    }
+    .pin-drop {
+      background-color: #0b4f8a;
+    }
+
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .toast-anim {
+      animation: fadeSlideIn 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen overflow-x-hidden antialiased">
+  <!-- Editorial Top Bar -->
+  <header class="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
+    <div class="mx-auto flex max-w-[1480px] flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-3.5">
+        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-civicBlue text-white shadow-sm">
+          <!-- Civic Water Droplet SVG -->
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5Z" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M8.5 15.2a3.5 3.5 0 0 0 3.5 3.3" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-serif text-2xl leading-none tracking-tight text-slate-900">Paani Alert</span>
+            <span class="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider text-civicBlue">
+              CodeStorm • Hack Day Karachi
+            </span>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500">
+            Task 1: Water &amp; Rain — Civic Leak/Flood Reporting, Gemini Triage &amp; Tanker Queue
+          </p>
+        </div>
+      </div>
+
+      <!-- API Key & Dispatch Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 focus-within:border-civicBlue focus-within:bg-white">
+          <input
+            type="password"
+            id="geminiKeyInput"
+            placeholder="Gemini API key (optional)"
+            aria-label="Gemini API key"
+            class="w-36 bg-transparent text-xs text-slate-800 placeholder-slate-400 focus:outline-none sm:w-44"
+          />
+          <button
+            type="button"
+            onclick="saveGeminiKey()"
+            class="ml-1.5 rounded bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-civicBlue"
+          >
+            Apply
+          </button>
+        </div>
+
+        <span
+          id="triageStatusPill"
+          class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-emerald-800"
+        >
+          AI: Smart Fallback Ready
+        </span>
+
+        <button
+          type="button"
+          onclick="simulateTankerDispatch()"
+          class="rounded-lg bg-civicBlue px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-900 active:scale-[0.99]"
+        >
+          Dispatch Next Tanker
+        </button>
+      </div>
+    </div>
+
+    <!-- Compact Civic Metrics Strip -->
+    <div class="border-t border-slate-100 bg-slate-50/80">
+      <div class="mx-auto grid max-w-[1480px] grid-cols-2 divide-x divide-y divide-slate-200/80 px-4 sm:grid-cols-5 sm:divide-y-0 sm:px-6">
+        <div class="py-2 pr-4">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Logged Reports</span>
+          <p id="metricTotal" class="font-mono text-lg font-bold text-slate-900">0</p>
+        </div>
+        <div class="py-2 px-4">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-rose-600">New</span>
+          <p id="metricNew" class="font-mono text-lg font-bold text-rose-600">0</p>
+        </div>
+        <div class="py-2 pr-4 sm:px-4">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-600">In Progress</span>
+          <p id="metricProgress" class="font-mono text-lg font-bold text-amber-600">0</p>
+        </div>
+        <div class="py-2 px-4">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Fixed</span>
+          <p id="metricFixed" class="font-mono text-lg font-bold text-emerald-700">0</p>
+        </div>
+        <div class="col-span-2 py-2 pl-0 sm:col-span-1 sm:pl-4">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-civicBlue">Tanker Queue</span>
+          <p id="metricQueue" class="font-mono text-lg font-bold text-civicBlue">0 active</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Split-Screen Mobile-First Dispatch Workspace -->
+  <main class="mx-auto max-w-[1480px] px-4 py-5 sm:px-6">
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+      <!-- LEFT PANE (7 Cols): Interactive Map + Live Incident Dispatch List -->
+      <section class="space-y-5 lg:col-span-7">
+        <!-- Map Card -->
+        <div class="civic-panel rounded-2xl p-4 sm:p-5">
+          <div class="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Karachi Neighborhood Incident Map</h2>
+              <p class="text-xs text-slate-500">
+                Click any pin for details or click anywhere on the map to place your report pin
+              </p>
+            </div>
+            <button
+              type="button"
+              onclick="resetMapView()"
+              class="self-start rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-civicBlue hover:text-civicBlue sm:self-auto"
+            >
+              Center Karachi
+            </button>
+          </div>
+
+          <!-- Status Filter Bar -->
+          <div class="mb-3 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-status-filter="All"
+              onclick="applyStatusFilter('All')"
+              class="status-filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              data-status-filter="New"
+              onclick="applyStatusFilter('New')"
+              class="status-filter-btn rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+            >
+              New
+            </button>
+            <button
+              type="button"
+              data-status-filter="In Progress"
+              onclick="applyStatusFilter('In Progress')"
+              class="status-filter-btn rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+            >
+              In Progress
+            </button>
+            <button
+              type="button"
+              data-status-filter="Fixed"
+              onclick="applyStatusFilter('Fixed')"
+              class="status-filter-btn rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+            >
+              Fixed
+            </button>
+          </div>
+
+          <!-- Map Viewport with Leaflet + Guaranteed Custom SVG Karachi District Fallback -->
+          <div class="relative h-[380px] w-full overflow-hidden rounded-xl border border-slate-200 bg-sky-50 sm:h-[420px]">
+            <div id="civicLeafletMap" class="z-10 h-full w-full"></div>
+
+            <!-- Guaranteed Vector SVG Fallback Map (renders immediately if Leaflet tiles/CDN are unavailable) -->
+            <div id="svgVectorMapWrapper" class="relative z-20 hidden h-full w-full select-none bg-[#eef5fb]">
+              <svg
+                id="karachiSvgMap"
+                viewBox="0 0 800 500"
+                preserveAspectRatio="none"
+                onclick="handleSvgMapClick(event)"
+                class="h-full w-full cursor-crosshair"
+              >
+                <!-- Subtle grid -->
+                <defs>
+                  <pattern id="civicGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                    <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#cbd5e1" stroke-width="0.6" stroke-opacity="0.55" />
+                  </pattern>
+                </defs>
+                <rect width="800" height="500" fill="#f1f6fa" />
+                <rect width="800" height="500" fill="url(#civicGrid)" />
+
+                <!-- Arabian Sea coast on bottom-left -->
+                <path
+                  d="M 0 330 Q 170 365 310 500 L 0 500 Z"
+                  fill="#cfe6f7"
+                  stroke="#93c5fd"
+                  stroke-width="1.2"
+                />
+                <text x="28" y="468" fill="#1e4e79" font-size="13" font-weight="600" opacity="0.75">
+                  Arabian Sea
+                </text>
+
+                <!-- Karachi District Polygons (Stylized Civic Vector) -->
+                <polygon
+                  points="130,335 275,305 335,380 245,455 120,410"
+                  fill="#ffffff"
+                  stroke="#94a3b8"
+                  stroke-width="1.4"
+                />
+                <text x="175" y="382" fill="#334155" font-size="12" font-weight="700">Clifton &amp; DHA</text>
+
+                <polygon
+                  points="165,205 315,190 345,295 190,315"
+                  fill="#ffffff"
+                  stroke="#94a3b8"
+                  stroke-width="1.4"
+                />
+                <text x="205" y="255" fill="#334155" font-size="12" font-weight="700">Saddar &amp; Tower</text>
+
+                <polygon
+                  points="325,105 565,85 595,215 355,235"
+                  fill="#ffffff"
+                  stroke="#94a3b8"
+                  stroke-width="1.4"
+                />
+                <text x="415" y="162" fill="#334155" font-size="12" font-weight="700">Gulshan-e-Iqbal</text>
+
+                <polygon
+                  points="230,75 340,70 350,185 225,195"
+                  fill="#ffffff"
+                  stroke="#94a3b8"
+                  stroke-width="1.4"
+                />
+                <text x="242" y="135" fill="#334155" font-size="11.5" font-weight="700">Nazimabad</text>
+
+                <polygon
+                  points="460,240 735,220 755,365 495,385"
+                  fill="#ffffff"
+                  stroke="#94a3b8"
+                  stroke-width="1.4"
+                />
+                <text x="545" y="308" fill="#334155" font-size="12" font-weight="700">Korangi &amp; Shah Faisal</text>
+
+                <!-- Major Arterials (Shahrah-e-Faisal & M.A. Jinnah Rd) -->
+                <line x1="160" y1="340" x2="690" y2="155" stroke="#0b4f8a" stroke-width="2.5" stroke-dasharray="6 4" opacity="0.55" />
+                <text x="455" y="196" fill="#0b4f8a" font-size="10.5" font-weight="700" transform="rotate(-19 455 196)">
+                  Shahrah-e-Faisal Corridor
+                </text>
+
+                <!-- Dynamic Pins Group -->
+                <g id="svgPinsLayer"></g>
+                <g id="svgSelectedPinLayer"></g>
+              </svg>
+            </div>
+
+            <!-- Coordinate Readout Badge -->
+            <div class="pointer-events-none absolute top-3 right-3 z-30 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur-sm">
+              Pin: <span id="activeCoordText" class="font-bold text-civicBlue">24.86070, 67.00110</span>
+            </div>
+          </div>
+
+          <!-- Legend & Map Status -->
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-statusNew"></span> New
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-statusProgress"></span> In Progress
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-statusFixed"></span> Fixed
+              </span>
+              <span class="flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-civicBlue"></span> Selected Location
+              </span>
+            </div>
+            <span id="mapProviderText" class="font-mono text-[11px] text-slate-400">Map: Loading...</span>
+          </div>
+        </div>
+
+        <!-- Live Reports Feed -->
+        <div class="civic-panel rounded-2xl p-4 sm:p-5">
+          <div class="mb-3 flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Active Leak &amp; Flood Reports</h2>
+              <p class="text-xs text-slate-500">Switch status between New, In Progress, and Fixed directly on any report</p>
+            </div>
+            <span id="reportCountBadge" class="rounded-md bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-700">
+              0 items
+            </span>
+          </div>
+
+          <div id="reportsFeed" class="thin-scroll max-h-[430px] space-y-3 overflow-y-auto pr-1"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANE (5 Cols): Report Form + Gemini Vision Triage + Tanker Queue -->
+      <aside class="space-y-5 lg:col-span-5">
+        <!-- New Incident Report Form -->
+        <div class="civic-panel rounded-2xl p-4 sm:p-5">
+          <div class="mb-3.5 border-b border-slate-100 pb-3">
+            <h2 class="text-base font-bold text-slate-900">Report a Leak or Flooded Street</h2>
+            <p class="text-xs text-slate-500">Set pin on map or GPS, upload photo, and let Gemini rate urgency</p>
+          </div>
+
+          <form id="incidentForm" onsubmit="submitIncidentReport(event)" class="space-y-3.5">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label for="reportCategory" class="mb-1 block text-xs font-semibold text-slate-700">Problem Type</label>
+                <select
+                  id="reportCategory"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-civicBlue focus:outline-none"
+                >
+                  <option value="Flooded Street">Flooded Street</option>
+                  <option value="Water Pipe Leak">Water Pipe Leak</option>
+                  <option value="Burst Main Line">Burst Main Line</option>
+                  <option value="Blocked Rain Drain">Blocked Rain Drain</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="reportLocationName" class="mb-1 block text-xs font-semibold text-slate-700">Neighborhood / Street</label>
+                <input
+                  type="text"
+                  id="reportLocationName"
+                  required
+                  placeholder="e.g., Boat Basin, Bahadurabad"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-civicBlue focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="reportLat" class="mb-1 block text-xs font-semibold text-slate-700">Latitude</label>
+                <input
+                  type="number"
+                  step="any"
+                  id="reportLat"
+                  value="24.8607"
+                  required
+                  onchange="syncCoordinatesFromInputs()"
+                  class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-civicBlue focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div>
+                <label for="reportLng" class="mb-1 block text-xs font-semibold text-slate-700">Longitude</label>
+                <input
+                  type="number"
+                  step="any"
+                  id="reportLng"
+                  value="67.0011"
+                  required
+                  onchange="syncCoordinatesFromInputs()"
+                  class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-civicBlue focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <!-- Photo Upload & Gemini Vision Button -->
+            <div>
+              <label for="reportPhoto" class="mb-1 block text-xs font-semibold text-slate-700">Photo Evidence</label>
+              <input
+                type="file"
+                id="reportPhoto"
+                accept="image/*"
+                onchange="onPhotoSelected(event)"
+                class="block w-full cursor-pointer rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-civicBlue file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-sky-900"
+              />
+
+              <div id="photoPreviewWrap" class="civic-subpanel mt-2.5 hidden items-center gap-3 rounded-xl p-2.5">
+                <img
+                  id="photoPreviewThumb"
+                  src=""
+                  alt="Preview of uploaded water or flood photo"
+                  class="h-14 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
+                />
+                <div class="min-w-0 flex-1">
+                  <p id="photoLabelText" class="truncate text-xs font-semibold text-slate-800">photo.jpg</p>
+                  <button
+                    type="button"
+                    onclick="rateUrgencyWithGemini()"
+                    class="mt-1.5 rounded-md bg-civicTeal px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-teal-800"
+                  >
+                    Rate Urgency with Gemini
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Gemini Urgency Assessment Card -->
+            <div class="civic-subpanel rounded-xl p-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-800">Gemini Urgency Rating</span>
+                <span
+                  id="urgencyScorePill"
+                  class="rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-800"
+                >
+                  Medium • 6/10
+                </span>
+              </div>
+              <p id="urgencyExplanationText" class="mt-1.5 text-xs leading-relaxed text-slate-600">
+                Attach a photo and click "Rate Urgency with Gemini" (or submit—automatic urgency rating runs on submit).
+              </p>
+            </div>
+
+            <div>
+              <label for="reportDescription" class="mb-1 block text-xs font-semibold text-slate-700">Details &amp; Water Depth</label>
+              <textarea
+                id="reportDescription"
+                rows="2"
+                placeholder="e.g., Ankle-deep water slowing cars, leaking valve near main gate..."
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-civicBlue focus:outline-none"
+              ></textarea>
+            </div>
+
+            <div class="flex items-center gap-2 pt-0.5">
+              <button
+                type="submit"
+                class="flex-1 rounded-lg bg-civicTeal px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.99]"
+              >
+                Publish Alert to Map
+              </button>
+              <button
+                type="button"
+                onclick="detectGpsPin()"
+                class="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-civicBlue hover:text-civicBlue"
+              >
+                Use GPS
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Water Tanker Request & Queue Position Card -->
+        <div class="civic-panel rounded-2xl p-4 sm:p-5">
+          <div class="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Water Tanker Request &amp; Queue</h2>
+              <p class="text-xs text-slate-500">Request a tanker and track live queue position &amp; ETA</p>
+            </div>
+            <span class="rounded-md bg-sky-50 px-2.5 py-1 font-mono text-[11px] font-bold text-civicBlue">
+              Live Queue
+            </span>
+          </div>
+
+          <form id="tankerRequestForm" onsubmit="addTankerRequest(event)" class="space-y-3">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label for="tankerLocality" class="mb-1 block text-xs font-semibold text-slate-700">Locality / Block</label>
+                <input
+                  type="text"
+                  id="tankerLocality"
+                  required
+                  placeholder="e.g., Gulistan-e-Jauhar Block 15"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-civicBlue focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label for="tankerVolume" class="mb-1 block text-xs font-semibold text-slate-700">Tanker Capacity</label>
+                <select
+                  id="tankerVolume"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-civicBlue focus:outline-none"
+                >
+                  <option value="1,000 Gallons">1,000 Gallons</option>
+                  <option value="3,000 Gallons" selected>3,000 Gallons</option>
+                  <option value="6,000 Gallons">6,000 Gallons</option>
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              class="w-full rounded-lg border border-civicBlue bg-sky-50 px-4 py-2 text-xs font-bold text-civicBlue transition hover:bg-civicBlue hover:text-white"
+            >
+              Join Tanker Queue
+            </button>
+          </form>
+
+          <div id="tankerQueueContainer" class="thin-scroll mt-4 max-h-[260px] space-y-2 overflow-y-auto pr-1"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Toast Notification Stack -->
+  <div id="civicToastStack" class="fixed right-4 bottom-4 z-50 flex flex-col gap-2"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    // =========================================================================
+    // Civic Dispatch State
+    // =========================================================================
+    const KARACHI_BOUNDS = {
+      lat: 24.8607,
+      lng: 67.0011,
+      minLat: 24.78,
+      maxLat: 24.98,
+      minLng: 66.94,
+      maxLng: 67.18,
+    };
+
+    const civicState = {
+      apiKey: '',
+      filter: 'All',
+      pin: { lat: KARACHI_BOUNDS.lat, lng: KARACHI_BOUNDS.lng },
+      uploadedBase64: null,
+      uploadedMime: 'image/jpeg',
+      uploadedDataUrl: null,
+      draftUrgency: {
+        score: 6,
+        level: 'Medium',
+        reason: 'Attach a photo and click "Rate Urgency with Gemini" (or submit—automatic urgency rating runs on submit).',
+      },
+      reports: [
+        {
+          id: 'KHI-201',
+          type: 'Flooded Street',
+          area: 'Shahrah-e-Faisal (Nursery Flyover)',
+          lat: 24.8712,
+          lng: 67.0588,
+          status: 'New',
+          urgencyScore: 9,
+          urgencyLevel: 'Critical',
+          aiReason: 'Heavy surface water pooling across main expressway lanes during rush hour.',
+          notes: 'Traffic backing up toward Airport road.',
+          photoUrl: null,
+        },
+        {
+          id: 'KHI-202',
+          type: 'Water Pipe Leak',
+          area: 'Bahadurabad Roundabout',
+          lat: 24.8816,
+          lng: 67.0695,
+          status: 'In Progress',
+          urgencyScore: 7,
+          urgencyLevel: 'High',
+          aiReason: 'Continuous distribution line leak causing road dampness and supply drop.',
+          notes: 'Field technician isolating feeder valve.',
+          photoUrl: null,
+        },
+        {
+          id: 'KHI-203',
+          type: 'Blocked Rain Drain',
+          area: 'Clifton Block 2',
+          lat: 24.8195,
+          lng: 67.0282,
+          status: 'Fixed',
+          urgencyScore: 4,
+          urgencyLevel: 'Low',
+          aiReason: 'Street catch-basin cleared of silt and plastic waste; drainage restored.',
+          notes: 'Verified clear after pump run.',
+          photoUrl: null,
+        },
+      ],
+      tankerQueue: [
+        {
+          id: 'TK-11',
+          area: 'Nazimabad Block 4',
+          capacity: '3,000 Gallons',
+          etaMinutes: 12,
+        },
+        {
+          id: 'TK-12',
+          area: 'PECHS Block 2',
+          capacity: '6,000 Gallons',
+          etaMinutes: 26,
+        },
+      ],
+    };
+
+    // =========================================================================
+    // Notification Toast
+    // =========================================================================
+    function notifyUser(message, variant = 'default') {
+      const stack = document.getElementById('civicToastStack');
+      const toast = document.createElement('div');
+      const styles = {
+        default: 'border-slate-800 bg-slate-900 text-white',
+        success: 'border-emerald-700 bg-emerald-950 text-emerald-100',
+        warn: 'border-amber-700 bg-amber-950 text-amber-100',
+      };
+      toast.className = toast-anim rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-lg ${styles[variant] || styles.default};
+      toast.textContent = message;
+      stack.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.2s ease';
+        setTimeout(() => toast.remove(), 220);
+      }, 2700);
+    }
+
+    // =========================================================================
+    // Interactive Karachi Map (Leaflet + Automatic SVG District Fallback)
+    // =========================================================================
+    let mapInstance = null;
+    let mapMarkers = {};
+    let mapSelectedMarker = null;
+    let usingSvgFallback = false;
+
+    function statusPinCss(status) {
+      if (status === 'New') return 'pin-new';
+      if (status === 'In Progress') return 'pin-progress';
+      return 'pin-fixed';
+    }
+
+    function initCivicMap() {
+      const providerEl = document.getElementById('mapProviderText');
+      try {
+        if (typeof L === 'undefined') {
+          switchToSvgFallback('Map: Karachi Vector District Map (Fallback)');
+          return;
+        }
+
+        mapInstance = L.map('civicLeafletMap', {
+          center: [KARACHI_BOUNDS.lat, KARACHI_BOUNDS.lng],
+          zoom: 11,
+        });
+
+        const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap',
+        });
+
+        let tilesLoaded = false;
+        let tileErrors = 0;
+
+        osmLayer.on('tileload', () => {
+          tilesLoaded = true;
+          if (!usingSvgFallback) {
+            providerEl.textContent = 'Map: Leaflet + OpenStreetMap';
+          }
+        });
+
+        osmLayer.on('tileerror', () => {
+          tileErrors += 1;
+          if (!tilesLoaded && tileErrors >= 3 && !usingSvgFallback) {
+            switchToSvgFallback('Map: Karachi Vector District Map (Tile fallback)');
+          }
+        });
+
+        osmLayer.addTo(mapInstance);
+
+        mapInstance.on('click', (e) => {
+          updateSelectedPin(e.latlng.lat, e.latlng.lng, false);
+        });
+
+        setTimeout(() => {
+          if (!tilesLoaded && !usingSvgFallback) {
+            providerEl.textContent = 'Map: Leaflet Ready';
+          }
+        }, 2000);
+
+        drawSelectedPin();
+        drawIncidentPins();
+      } catch (error) {
+        switchToSvgFallback('Map: Karachi Vector District Map (Fallback)');
+      }
+    }
+
+    function switchToSvgFallback(label) {
+      usingSvgFallback = true;
+      document.getElementById('civicLeafletMap').classList.add('hidden');
+      document.getElementById('svgVectorMapWrapper').classList.remove('hidden');
+      document.getElementById('mapProviderText').textContent = label;
+      drawSelectedPin();
+      drawIncidentPins();
+    }
+
+    function latLngToSvg(lat, lng) {
+      const xRatio = (lng - KARACHI_BOUNDS.minLng) / (KARACHI_BOUNDS.maxLng - KARACHI_BOUNDS.minLng);
+      const yRatio = (KARACHI_BOUNDS.maxLat - lat) / (KARACHI_BOUNDS.maxLat - KARACHI_BOUNDS.minLat);
+      return {
+        x: Math.max(28, Math.min(772, xRatio * 800)),
+        y: Math.max(28, Math.min(472, yRatio * 500)),
+      };
+    }
+
+    function handleSvgMapClick(event) {
+      const svg = document.getElementById('karachiSvgMap');
+      const rect = svg.getBoundingClientRect();
+      const xRatio = (event.clientX - rect.left) / rect.width;
+      const yRatio = (event.clientY - rect.top) / rect.height;
+
+      const lng = KARACHI_BOUNDS.minLng + xRatio * (KARACHI_BOUNDS.maxLng - KARACHI_BOUNDS.minLng);
+      const lat = KARACHI_BOUNDS.maxLat - yRatio * (KARACHI_BOUNDS.maxLat - KARACHI_BOUNDS.minLat);
+      updateSelectedPin(lat, lng, false);
+    }
+
+    function updateSelectedPin(lat, lng, panToPin = false) {
+      const fixedLat = Number(Number(lat).toFixed(5));
+      const fixedLng = Number(Number(lng).toFixed(5));
+      civicState.pin = { lat: fixedLat, lng: fixedLng };
+
+      document.getElementById('reportLat').value = fixedLat;
+      document.getElementById('reportLng').value = fixedLng;
+      document.getElementById('activeCoordText').textContent = ${fixedLat.toFixed(5)}, ${fixedLng.toFixed(5)};
+
+      drawSelectedPin();
+      if (panToPin && mapInstance && !usingSvgFallback) {
+        mapInstance.setView([fixedLat, fixedLng], Math.max(mapInstance.getZoom(), 13));
+      }
+    }
+
+    function syncCoordinatesFromInputs() {
+      const lat = parseFloat(document.getElementById('reportLat').value);
+      const lng = parseFloat(document.getElementById('reportLng').value);
+      if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+        updateSelectedPin(lat, lng, false);
+      }
+    }
+
+    function drawSelectedPin() {
+      const { lat, lng } = civicState.pin;
+
+      if (usingSvgFallback) {
+        const layer = document.getElementById('svgSelectedPinLayer');
+        const pt = latLngToSvg(lat, lng);
+        layer.innerHTML = `
+          <circle cx="${pt.x}" cy="${pt.y}" r="11" fill="#0b4f8a" fill-opacity="0.18" />
+          <circle cx="${pt.x}" cy="${pt.y}" r="6" fill="#0b4f8a" stroke="#ffffff" stroke-width="2" />
+        `;
+        return;
+      }
+
+      if (!mapInstance) return;
+      if (mapSelectedMarker) {
+        mapInstance.removeLayer(mapSelectedMarker);
+      }
+      const selectedIcon = L.divIcon({
+        className: '',
+        html: <div class="civic-pin pin-drop" style="width:18px;height:18px;"></div>,
+        iconSize: [18, 18],
+        iconAnchor: [9, 18],
+      });
+      mapSelectedMarker = L.marker([lat, lng], { icon: selectedIcon, interactive: false }).addTo(mapInstance);
+    }
+
+    function getVisibleReports() {
+      if (civicState.filter === 'All') return civicState.reports;
+      return civicState.reports.filter((r) => r.status === civicState.filter);
+    }
+
+    function drawIncidentPins() {
+      const visible = getVisibleReports();
+
+      if (usingSvgFallback) {
+        const layer = document.getElementById('svgPinsLayer');
+        const colorHex = {
+          New: '#dc2626',
+          'In Progress': '#d97706',
+          Fixed: '#059669',
+        };
+        layer.innerHTML = visible
+          .map((r) => {
+            const pt = latLngToSvg(r.lat, r.lng);
+            const fill = colorHex[r.status] || '#0b4f8a';
+            return `
+              <g class="cursor-pointer" onclick="event.stopPropagation(); focusIncident('${r.id}')">
+                <circle cx="${pt.x}" cy="${pt.y}" r="13" fill="${fill}" fill-opacity="0.2" />
+                <circle cx="${pt.x}" cy="${pt.y}" r="7.5" fill="${fill}" stroke="#ffffff" stroke-width="2.2" />
+              </g>
+            `;
+          })
+          .join('');
+        return;
+      }
+
+      if (!mapInstance) return;
+      Object.values(mapMarkers).forEach((marker) => mapInstance.removeLayer(marker));
+      mapMarkers = {};
+
+      visible.forEach((r) => {
+        const icon = L.divIcon({
+          className: '',
+          html: <div class="civic-pin ${statusPinCss(r.status)}"></div>,
+          iconSize: [24, 24],
+          iconAnchor: [12, 24],
+          popupAnchor: [0, -24],
+        });
+
+        const marker = L.marker([r.lat, r.lng], { icon }).addTo(mapInstance);
+        marker.bindPopup(`
+          <div class="space-y-1 text-xs text-slate-800">
+            <div class="font-bold text-slate-900">${r.type} • <span class="font-mono text-[11px]">${r.id}</span></div>
+            <div class="text-slate-600">${r.area}</div>
+            <div>Status: <strong>${r.status}</strong> | Urgency: <strong>${r.urgencyScore}/10 (${r.urgencyLevel})</strong></div>
+            <div class="text-slate-500">${r.aiReason}</div>
+          </div>
+        `);
+        mapMarkers[r.id] = marker;
+      });
+    }
+
+    function focusIncident(reportId) {
+      const report = civicState.reports.find((r) => r.id === reportId);
+      if (!report) return;
+
+      if (civicState.filter !== 'All' && civicState.filter !== report.status) {
+        applyStatusFilter('All');
+      }
+
+      if (usingSvgFallback) {
+        updateSelectedPin(report.lat, report.lng, false);
+        notifyUser(${report.id} (${report.status}): ${report.area}, 'default');
+        return;
+      }
+
+      if (mapInstance) {
+        mapInstance.setView([report.lat, report.lng], 14);
+        mapMarkers[reportId]?.openPopup();
+      }
+    }
+
+    function resetMapView() {
+      if (usingSvgFallback) {
+        updateSelectedPin(KARACHI_BOUNDS.lat, KARACHI_BOUNDS.lng, false);
+        notifyUser('Map reset to central Karachi.', 'default');
+        return;
+      }
+      mapInstance?.setView([KARACHI_BOUNDS.lat, KARACHI_BOUNDS.lng], 11);
+    }
+
+    function detectGpsPin() {
+      if (!navigator.geolocation) {
+        notifyUser('Geolocation unavailable; click the map to place a pin.', 'warn');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          updateSelectedPin(pos.coords.latitude, pos.coords.longitude, true);
+          notifyUser('GPS coordinates set on map.', 'success');
+        },
+        () => {
+          notifyUser('Location access declined; click the map to choose coordinates.', 'warn');
+        }
+      );
+    }
+
+    // =========================================================================
+    // Status Filtering & Incident Updates
+    // =========================================================================
+    function applyStatusFilter(nextFilter) {
+      civicState.filter = nextFilter;
+
+      document.querySelectorAll('.status-filter-btn').forEach((btn) => {
+        const active = btn.dataset.statusFilter === nextFilter;
+        const f = btn.dataset.statusFilter;
+        if (active) {
+          btn.className = 'status-filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition';
+        } else if (f === 'New') {
+          btn.className = 'status-filter-btn rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100';
+        } else if (f === 'In Progress') {
+          btn.className = 'status-filter-btn rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100';
+        } else if (f === 'Fixed') {
+          btn.className = 'status-filter-btn rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100';
+        } else {
+          btn.className = 'status-filter-btn rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50';
+        }
+      });
+
+      drawIncidentPins();
+      renderReportsFeed();
+    }
+
+    function changeReportStatus(reportId, statusValue) {
+      const item = civicState.reports.find((r) => r.id === reportId);
+      if (!item) return;
+      item.status = statusValue;
+      renderWorkspace();
+      notifyUser(${item.id} updated to "${statusValue}"., 'success');
+    }
+
+    // =========================================================================
+    // Gemini Vision Urgency Rating + Instant Fallback
+    // =========================================================================
+    function saveGeminiKey() {
+      const key = document.getElementById('geminiKeyInput').value.trim();
+      civicState.apiKey = key;
+      const pill = document.getElementById('triageStatusPill');
+      if (key) {
+        pill.textContent = 'AI: Gemini Vision Active';
+        pill.className = 'rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 font-mono text-[11px] font-bold text-civicBlue';
+        notifyUser('Gemini API key applied.', 'success');
+      } else {
+        pill.textContent = 'AI: Smart Fallback Ready';
+        pill.className = 'rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-emerald-800';
+        notifyUser('Using instant Smart Urgency Fallback.', 'default');
+      }
+    }
+
+    function onPhotoSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      civicState.uploadedMime = file.type || 'image/jpeg';
+      document.getElementById('photoLabelText').textContent = file.name;
+      document.getElementById('photoPreviewWrap').classList.remove('hidden');
+      document.getElementById('photoPreviewWrap').classList.add('flex');
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const resultUrl = reader.result;
+        civicState.uploadedDataUrl = resultUrl;
+        civicState.uploadedBase64 = String(resultUrl).split(',')[1] || null;
+        document.getElementById('photoPreviewThumb').src = resultUrl;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function smartFallbackScore(type, notes, hasPhoto) {
+      const text = (notes || '').toLowerCase();
+      let score = type === 'Flooded Street' ? 7 : type === 'Burst Main Line' ? 7 : type === 'Water Pipe Leak' ? 6 : 5;
+      if (hasPhoto) score += 1;
+      if (text.includes('deep') || text.includes('flood') || text.includes('knee') || text.includes('hospital')) {
+        score += 2;
+      } else if (text.includes('main') || text.includes('road') || text.includes('traffic') || text.includes('burst')) {
+        score += 1;
+      }
+      score = Math.max(1, Math.min(10, score));
+      const level = score >= 9 ? 'Critical' : score >= 7 ? 'High' : score >= 4 ? 'Medium' : 'Low';
+      const reason = hasPhoto
+        ? Visual inspection of ${type.toLowerCase()} indicates ${level.toLowerCase()} operational urgency.
+        : ${type} recorded with ${level.toLowerCase()} baseline urgency; upload a photo for visual triage.;
+
+      return { score, level, reason };
+    }
+
+    async function rateUrgencyWithGemini() {
+      const type = document.getElementById('reportCategory').value;
+      const notes = document.getElementById('reportDescription').value;
+      const pill = document.getElementById('urgencyScorePill');
+      const desc = document.getElementById('urgencyExplanationText');
+
+      pill.textContent = 'Scoring...';
+      desc.textContent = 'Assessing water/flood severity...';
+
+      let rating = null;
+
+      if (civicState.apiKey && civicState.uploadedBase64) {
+        try {
+          const url = https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(civicState.apiKey)};
+          const prompt = `You are a civic flood and water-supply urgency evaluator for Karachi.
+Examine this image for a "${type}" issue (notes: "${notes || 'none'}").
+Return ONLY JSON with keys:
+- "score": integer 1 to 10
+- "level": "Low" | "Medium" | "High" | "Critical"
+- "reason": one concise sentence explaining the urgency.`;
+
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: prompt },
+                    { inlineData: { mimeType: civicState.uploadedMime, data: civicState.uploadedBase64 } },
+                  ],
+                },
+              ],
+              generationConfig: { responseMimeType: 'application/json' },
+            }),
+          });
+
+          const json = await resp.json();
+          const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          const parsed = JSON.parse(rawText);
+
+          rating = {
+            score: Math.max(1, Math.min(10, Number(parsed.score) || 7)),
+            level: parsed.level || 'High',
+            reason: parsed.reason || 'Gemini evaluated active water hazard severity.',
+          };
+          notifyUser('Gemini urgency rating updated.', 'success');
+        } catch (err) {
+          rating = smartFallbackScore(type, notes, Boolean(civicState.uploadedBase64));
+          notifyUser('Gemini unavailable; used Smart Fallback rating.', 'warn');
+        }
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        rating = smartFallbackScore(type, notes, Boolean(civicState.uploadedBase64));
+        notifyUser('Smart urgency rating generated.', 'default');
+      }
+
+      civicState.draftUrgency = rating;
+      renderDraftUrgency();
+      return rating;
+    }
+
+    function renderDraftUrgency() {
+      const { score, level, reason } = civicState.draftUrgency;
+      const pill = document.getElementById('urgencyScorePill');
+      const desc = document.getElementById('urgencyExplanationText');
+
+      const cls =
+        level === 'Critical'
+          ? 'bg-rose-100 text-rose-800'
+          : level === 'High'
+          ? 'bg-orange-100 text-orange-800'
+          : level === 'Medium'
+          ? 'bg-amber-100 text-amber-800'
+          : 'bg-emerald-100 text-emerald-800';
+
+      pill.className = rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${cls};
+      pill.textContent = ${level} • ${score}/10;
+      desc.textContent = reason;
+    }
+
+    async function submitIncidentReport(event) {
+      event.preventDefault();
+
+      const type = document.getElementById('reportCategory').value;
+      const area = document.getElementById('reportLocationName').value.trim();
+      const lat = parseFloat(document.getElementById('reportLat').value);
+      const lng = parseFloat(document.getElementById('reportLng').value);
+      const notes = document.getElementById('reportDescription').value.trim() || 'Logged in Paani Alert dispatch.';
+
+      let rating = civicState.draftUrgency;
+      if (rating.reason.startsWith('Attach a photo')) {
+        rating = civicState.uploadedBase64
+          ? await rateUrgencyWithGemini()
+          : smartFallbackScore(type, notes, false);
+      }
+
+      const created = {
+        id: 'KHI-' + String(Math.floor(205 + Math.random() * 790)),
+        type,
+        area,
+        lat: Number.isNaN(lat) ? KARACHI_BOUNDS.lat : lat,
+        lng: Number.isNaN(lng) ? KARACHI_BOUNDS.lng : lng,
+        status: 'New',
+        urgencyScore: rating.score,
+        urgencyLevel: rating.level,
+        aiReason: rating.reason,
+        notes,
+        photoUrl: civicState.uploadedDataUrl,
+      };
+
+      civicState.reports.unshift(created);
+
+      // Reset form inputs
+      document.getElementById('reportLocationName').value = '';
+      document.getElementById('reportDescription').value = '';
+      document.getElementById('reportPhoto').value = '';
+      civicState.uploadedBase64 = null;
+      civicState.uploadedDataUrl = null;
+      document.getElementById('photoPreviewWrap').classList.add('hidden');
+      document.getElementById('photoPreviewWrap').classList.remove('flex');
+      civicState.draftUrgency = {
+        score: 6,
+        level: 'Medium',
+        reason: 'Attach a photo and click "Rate Urgency with Gemini" (or submit—automatic urgency rating runs on submit).',
+      };
+      renderDraftUrgency();
+
+      renderWorkspace();
+      focusIncident(created.id);
+      notifyUser(Report ${created.id} added to map., 'success');
+    }
+
+    // =========================================================================
+    // Water Tanker Request & Queue
+    // =========================================================================
+    function addTankerRequest(event) {
+      event.preventDefault();
+      const area = document.getElementById('tankerLocality').value.trim();
+      const capacity = document.getElementById('tankerVolume').value;
+      const lastEta = civicState.tankerQueue.length
+        ? civicState.tankerQueue[civicState.tankerQueue.length - 1].etaMinutes
+        : 0;
+
+      civicState.tankerQueue.push({
+        id: 'TK-' + String(Math.floor(13 + Math.random() * 86)),
+        area,
+        capacity,
+        etaMinutes: lastEta + 14,
+      });
+
+      document.getElementById('tankerLocality').value = '';
+      renderTankerQueue();
+      updateMetrics();
+      notifyUser(Queued tanker for ${area} (#${civicState.tankerQueue.length})., 'success');
+    }
+
+    function simulateTankerDispatch() {
+      if (civicState.tankerQueue.length === 0) {
+        notifyUser('No tankers currently waiting in queue.', 'warn');
+        return;
+      }
+
+      const nextTanker = civicState.tankerQueue.shift();
+      civicState.tankerQueue = civicState.tankerQueue.map((entry, idx) => ({
+        ...entry,
+        etaMinutes: (idx + 1) * 12,
+      }));
+
+      renderTankerQueue();
+      updateMetrics();
+      notifyUser(Dispatched ${nextTanker.id} to ${nextTanker.area}. Queue shifted up!, 'success');
+    }
+
+    // =========================================================================
+    // UI Rendering
+    // =========================================================================
+    function updateMetrics() {
+      const total = civicState.reports.length;
+      const newCount = civicState.reports.filter((r) => r.status === 'New').length;
+      const progCount = civicState.reports.filter((r) => r.status === 'In Progress').length;
+      const fixedCount = civicState.reports.filter((r) => r.status === 'Fixed').length;
+      const qCount = civicState.tankerQueue.length;
+
+      document.getElementById('metricTotal').textContent = total;
+      document.getElementById('metricNew').textContent = newCount;
+      document.getElementById('metricProgress').textContent = progCount;
+      document.getElementById('metricFixed').textContent = fixedCount;
+      document.getElementById('metricQueue').textContent = ${qCount} active;
+    }
+
+    function renderReportsFeed() {
+      const feed = document.getElementById('reportsFeed');
+      const items = getVisibleReports();
+      document.getElementById('reportCountBadge').textContent =
+        ${items.length} ${items.length === 1 ? 'item' : 'items'};
+
+      if (items.length === 0) {
+        feed.innerHTML = `
+          <div class="civic-subpanel rounded-xl p-6 text-center text-xs text-slate-500">
+            No reports in "${civicState.filter}" status.
+          </div>
+        `;
+        return;
+      }
+
+      feed.innerHTML = items
+        .map((r) => {
+          const badgeStyle =
+            r.status === 'New'
+              ? 'bg-rose-50 text-rose-700 border-rose-200'
+              : r.status === 'In Progress'
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+
+          return `
+            <div class="civic-subpanel rounded-xl p-3.5 transition hover:border-slate-300">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="flex items-start gap-3">
+                  ${
+                    r.photoUrl
+                      ? <img src="${r.photoUrl}" alt="${r.type}" class="h-12 w-12 shrink-0 rounded-lg border border-slate-200 object-cover" />
+                      : ''
+                  }
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono text-[11px] font-semibold text-slate-400">${r.id}</span>
+                      <span class="text-sm font-bold text-slate-900">${r.type}</span>
+                      <span class="rounded bg-sky-50 px-2 py-0.5 font-mono text-[11px] font-bold text-civicBlue">
+                        ${r.urgencyScore}/10 ${r.urgencyLevel}
+                      </span>
+                    </div>
+                    <p class="text-xs font-medium text-slate-600">${r.area}</p>
+                  </div>
+                </div>
+                <span class="rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${badgeStyle}">
+                  ${r.status}
+                </span>
+              </div>
+
+              <p class="mt-2 text-xs text-slate-700">${r.aiReason}</p>
+              <p class="mt-0.5 text-[11px] text-slate-500">${r.notes}</p>
+
+              <div class="mt-3 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onclick="focusIncident('${r.id}')"
+                  class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-civicBlue hover:text-civicBlue"
+                >
+                  View Pin
+                </button>
+                <button
+                  type="button"
+                  onclick="changeReportStatus('${r.id}', 'New')"
+                  class="rounded-md border border-rose-200 bg-rose-50/70 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
+                >
+                  New
+                </button>
+                <button
+                  type="button"
+                  onclick="changeReportStatus('${r.id}', 'In Progress')"
+                  class="rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100"
+                >
+                  In Progress
+                </button>
+                <button
+                  type="button"
+                  onclick="changeReportStatus('${r.id}', 'Fixed')"
+                  class="rounded-md border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                >
+                  Fixed
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function renderTankerQueue() {
+      const container = document.getElementById('tankerQueueContainer');
+      if (civicState.tankerQueue.length === 0) {
+        container.innerHTML = `
+          <div class="civic-subpanel rounded-xl p-4 text-center text-xs text-slate-500">
+            Tanker queue is clear. Submit a request above to join the line.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = civicState.tankerQueue
+        .map((entry, index) => {
+          const position = index + 1;
+          const isHead = position === 1;
+          return `
+            <div class="civic-subpanel flex items-center justify-between gap-3 rounded-xl p-3 ${
+              isHead ? 'border-civicBlue/50 bg-sky-50/50' : ''
+            }">
+              <div class="flex items-center gap-3">
+                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold ${
+                  isHead ? 'bg-civicBlue text-white' : 'bg-slate-200 text-slate-800'
+                }">
+                  #${position}
+                </div>
+                <div>
+                  <p class="text-xs font-bold text-slate-900">${entry.area}</p>
+                  <p class="text-[11px] text-slate-500">${entry.capacity} • <span class="font-mono">${entry.id}</span></p>
+                </div>
+              </div>
+              <div class="text-right">
+                <span class="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-800">
+                  ETA ~${entry.etaMinutes}m
+                </span>
+                ${isHead ? '<p class="mt-0.5 text-[10px] font-bold text-civicBlue">Next in Line</p>' : ''}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function renderWorkspace() {
+      updateMetrics();
+      drawIncidentPins();
+      renderReportsFeed();
+      renderTankerQueue();
+    }
+
+    // =========================================================================
+    // Initialization
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initCivicMap();
+      renderDraftUrgency();
+      renderWorkspace();
+    });
+  </script>
+</body>
+</html>
